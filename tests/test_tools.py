@@ -263,3 +263,18 @@ def test_get_json_error_mapping():
     ):
         with pytest.raises(ToolUnavailableError):
             get_json("http://x", opener=failing)
+
+
+# ---------- regression: non-ASCII words must not crash the lookup ----------
+
+
+def test_lookup_word_url_encodes_non_ascii_words():
+    seen = []
+    result = lookup_word("книга", fetch=lambda url, **k: seen.append(url) or fetch_raising(NotFoundError("404"))())
+    assert result["error_type"] == "not_found"
+    assert seen[0].isascii() and seen[0].endswith("%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0")
+
+
+def test_get_json_encoding_failure_becomes_unavailable():
+    with pytest.raises(ToolUnavailableError):
+        get_json("http://x", opener=opener_raising(UnicodeEncodeError("ascii", "к", 0, 1, "bad")))

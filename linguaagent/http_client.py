@@ -43,6 +43,8 @@ def get_json(
         raise ToolUnavailableError("Could not reach the service (network problem).") from exc
     except OSError as exc:
         raise ToolUnavailableError("Could not reach the service (network problem).") from exc
+    except UnicodeError as exc:  # e.g. a URL that cannot be encoded
+        raise ToolUnavailableError("The request could not be sent (unsupported characters).") from exc
     try:
         return json.loads(body)
     except (ValueError, UnicodeDecodeError) as exc:
