@@ -17,7 +17,7 @@ SYSTEM_PROMPT = (
 
 
 class LLMClient:
-    """Sends chat messages to the model and returns the text of the reply."""
+    """Sends chat messages (optionally with tool schemas) to the model."""
 
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
         self.settings = settings
@@ -26,13 +26,24 @@ class LLMClient:
             api_key=settings.api_key, timeout=settings.timeout, max_retries=2
         )
 
-    def chat(self, messages: list[dict[str, Any]]) -> str:
-        """Return the assistant's text. Raise LLMError for any provider failure."""
+    def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        system_prompt: str = SYSTEM_PROMPT,
+    ) -> Any:
+        """Return the assistant message object (it may contain `tool_calls`).
+
+        Raise LLMError for any provider failure or a reply without a message.
+        """
+        request: dict[str, Any] = {
+            "model": self.settings.model,
+            "messages": [{"role": "system", "content": system_prompt}, *messages],
+        }
+        if tools:
+            request["tools"] = tools
         try:
-            response = self._client.chat.completions.create(
-                model=self.settings.model,
-                messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
-            )
+            response = self._client.chat.completions.create(**request)
         except openai.AuthenticationError as exc:
             raise LLMError("The API key was rejected. Check OPENAI_API_KEY in .env.") from exc
         except openai.RateLimitError as exc:
@@ -45,9 +56,14 @@ class LLMClient:
             raise LLMError(f"The OpenAI API returned an error: {exc.__class__.__name__}.") from exc
 
         try:
-            text = response.choices[0].message.content
+            return response.choices[0].message
         except (AttributeError, IndexError, TypeError) as exc:
             raise LLMError("The model returned an unexpected response format.") from exc
+
+    def chat(self, messages: list[dict[str, Any]]) -> str:
+        """Return the assistant's text for a plain chat without tools."""
+        message = self.complete(messages)
+        text = getattr(message, "content", None)
         if not text or not text.strip():
             raise LLMError("The model returned an empty answer.")
         return text.strip()
