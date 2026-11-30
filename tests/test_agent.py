@@ -69,7 +69,14 @@ def agent(*messages):
 
 def test_every_schema_matches_a_registered_function():
     names = [t["function"]["name"] for t in TOOL_SCHEMAS]
-    assert names == list(TOOL_FUNCTIONS) == ["lookup_word", "translate_text", "save_flashcard", "list_flashcards"]
+    assert names == list(TOOL_FUNCTIONS) == [
+        "lookup_word",
+        "translate_text",
+        "save_flashcard",
+        "list_flashcards",
+        "start_quiz",
+        "check_answer",
+    ]
     for tool in TOOL_SCHEMAS:
         params = tool["function"]["parameters"]
         assert tool["type"] == "function" and tool["function"]["description"]
@@ -203,6 +210,20 @@ def test_history_is_kept_between_turns(fake_tools):
     run_agent(client, "and again", history=history)
     assert [m["role"] for m in history] == ["user", "assistant", "user", "assistant"]
     assert fake.requests[1]["messages"][1] == {"role": "user", "content": "hello"}
+
+
+def test_history_keeps_tool_results_for_the_next_turn(fake_tools):
+    client, fake = agent(
+        reply(calls=[tool_call("list_flashcards", {})]),
+        reply("You have no cards."),
+        reply("Still none."),
+    )
+    history = []
+    run_agent(client, "show my cards", history=history)
+    assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant"]
+    run_agent(client, "and now?", history=history)
+    sent = fake.requests[-1]["messages"]
+    assert any(m["role"] == "tool" and '"total": 0' in m["content"] for m in sent)
 
 
 def test_empty_message_is_rejected_before_the_model_is_called():
