@@ -7,12 +7,15 @@ and wrong types are rejected here, in code, before any function runs.
 from __future__ import annotations
 
 import json
+import time
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from .dictionary import lookup_word
 from .flashcards import list_flashcards, save_flashcard
+from .quiz import check_answer, start_quiz
 from .translation import translate_text
-from .validation import MAX_LIST_LIMIT, SUPPORTED_LANGUAGES
+from .validation import MAX_LIST_LIMIT, MAX_QUIZ_QUESTIONS, SUPPORTED_LANGUAGES
 
 LANG_ENUM = list(SUPPORTED_LANGUAGES)
 
@@ -91,6 +94,45 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_quiz",
+            "description": (
+                "Pick random saved flashcards for a quiz. Returns the words only, without "
+                "translations. Ask exactly these words, one at a time, in the given order; do not "
+                "reveal answers and do not add other words."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "count": {"type": "integer", "minimum": 1, "maximum": MAX_QUIZ_QUESTIONS}
+                },
+                "required": [],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_answer",
+            "description": (
+                "Grade the user's translation of a quiz word. Pass the exact word you asked about. "
+                "Always use it to decide whether an answer is correct; it returns the expected "
+                "translation and the card's statistics."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "word": {"type": "string", "description": "The quiz word that was asked."},
+                    "answer": {"type": "string", "description": "The user's answer, as written."},
+                },
+                "required": ["word", "answer"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -98,7 +140,15 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "translate_text": translate_text,
     "save_flashcard": save_flashcard,
     "list_flashcards": list_flashcards,
+    "start_quiz": start_quiz,
+    "check_answer": check_answer,
 }
+
+# Read-only tools that call external services may be retried after a temporary failure.
+# Tools that change the flashcard file are never retried automatically.
+RETRYABLE_TOOLS = frozenset({"lookup_word", "translate_text"})
+MAX_RETRIES = 1
+RETRY_DELAY_SECONDS = 0.5
 
 _JSON_TYPES = {"string": str, "integer": int}
 
@@ -157,3 +207,32 @@ def dispatch(
     if not isinstance(result, dict):
         return _error(f"The tool {name} returned an invalid result.", "unavailable"), args
     return result, args
+
+
+@dataclass
+class ToolExecution:
+    result: dict[str, Any]
+    arguments: dict[str, Any] | None
+    attempts: int
+    duration_ms: int
+
+
+def execute(
+    name: str,
+    raw_arguments: str | None,
+    functions: dict[str, Callable[..., dict[str, Any]]] | None = None,
+    max_retries: int = MAX_RETRIES,
+    sleep: Callable[[float], None] = time.sleep,
+) -> ToolExecution:
+    """dispatch() plus a bounded retry for temporary failures of read-only tools, with timing."""
+    started = time.perf_counter()
+    attempts = 0
+    while True:
+        attempts += 1
+        result, args = dispatch(name, raw_arguments, functions)
+        temporary = result.get("error_type") == "unavailable" and args is not None
+        if not (temporary and name in RETRYABLE_TOOLS and attempts <= max_retries):
+            break
+        sleep(RETRY_DELAY_SECONDS * attempts)
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    return ToolExecution(result, args, attempts, duration_ms)
