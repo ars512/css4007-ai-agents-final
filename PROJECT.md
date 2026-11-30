@@ -4,9 +4,10 @@ A tool-using AI agent for learning English, Russian and Kazakh vocabulary (cours
 See [reports/proposal.md](reports/proposal.md) for the full plan.
 
 **Status (tool calling):** LinguaAgent is a command-line chat agent. The model receives the schemas
-of four tools, decides by itself which tool to call (or none), the program validates the arguments and
-runs the tool, and the model answers from the real result. Remaining work: execution logs to a file,
-more failure scenarios and the final evaluation.
+of six tools, decides by itself which tool to call (or none), the program validates the arguments and
+runs the tool, and the model answers from the real result. Every tool call is written to an execution
+log, temporary failures of read-only tools are retried once, and saved flashcards can be practised in a
+quiz that the program grades. Remaining work: more failure scenarios, the evaluation and final report.
 
 ## Setup
 
@@ -50,6 +51,41 @@ Example session (real model output, shortened):
    **before** execution; the tool then applies its own validation (languages, lengths, limits).
 4. Each result (or structured error) is sent back to the model as a `tool` message, and the loop repeats.
 5. Limits: at most 5 model calls and 8 tool calls per request (`MAX_STEPS`, `MAX_TOOL_CALLS`).
+6. Retries: `lookup_word` and `translate_text` are retried once after an `unavailable` result
+   (timeout, network, quota). Tools that write the flashcard file are never retried automatically.
+7. The conversation history keeps tool calls and results, so later turns can use them (for example the
+   quiz words returned by `start_quiz`).
+
+## Quiz
+
+`start_quiz(count)` picks random saved cards and returns only the words, so the model cannot see the
+answers. `check_answer(word, answer)` grades the user's answer against the stored translation in code
+(case, punctuation and ё/е are ignored; alternatives such as `книга, книжка` are accepted) and updates
+the card's `correct`/`wrong` counters. A word that is not a saved card returns `not_found`, so an
+invented quiz word cannot be graded.
+
+```
+> Проверь меня по моим карточкам, 2 вопроса
+  [tool] start_quiz(count=2) -> ok
+Первый вопрос: Как переводится "water"?
+> су
+  [tool] check_answer(word='water', answer='су') -> ok
+Правильно! Второй вопрос: ...
+```
+
+## Execution log
+
+Each tool call is appended to `logs/tool_calls.jsonl` (git-ignored; change with `TOOL_LOG_PATH`):
+
+```json
+{"time": "2026-11-30T14:17:45+00:00", "request_id": "be9ce628", "tool": "check_answer",
+ "arguments": {"word": "water", "answer": "книга"}, "rejected_raw_arguments": null,
+ "outcome": "ok", "error": null, "attempts": 1, "duration_ms": 4}
+```
+
+Only observable facts are logged (tool, validated arguments, outcome, attempts, duration). Rejected calls
+store the raw arguments instead. Values that look like API keys are masked, long values are truncated, and
+a failure to write the log never breaks the answer.
 
 ## Core functions (Week 12)
 
@@ -91,7 +127,9 @@ npm test                 # starter utilities from the instructor repository
 | `linguaagent/llm_client.py` | OpenAI wrapper; converts provider failures into `LLMError` |
 | `linguaagent/cli.py` | command-line chat; prints each tool call as `[tool] ...` |
 | `linguaagent/agent.py` | tool-calling loop, system prompt, step and tool-call limits |
-| `linguaagent/tools.py` | tool schemas for the model and the validating dispatcher |
+| `linguaagent/tools.py` | tool schemas, the validating dispatcher and `execute()` with retries |
+| `linguaagent/quiz.py` | `start_quiz`, `check_answer`, answer normalisation |
+| `linguaagent/tool_log.py` | JSONL execution log with secret masking |
 | `linguaagent/http_client.py` | JSON GET helper; maps HTTP/network/timeout failures to tool errors |
 | `linguaagent/dictionary.py` | `lookup_word` |
 | `linguaagent/translation.py` | `translate_text` |
@@ -100,6 +138,7 @@ npm test                 # starter utilities from the instructor repository
 | `tests/test_llm_client.py` | tests for input validation, config and the LLM wrapper (mocked) |
 | `tests/test_tools.py` | tests for validators, the three functions and the HTTP helper (mocked) |
 | `tests/test_agent.py` | tests for schemas, dispatcher and agent loop with a scripted fake model |
+| `tests/test_quiz_retry_logging.py` | tests for the quiz tools, retries and the execution log |
 
 ## AI assistant disclosure
 
