@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .errors import ToolError, ToolInputError, ToolUnavailableError
+from .errors import NotFoundError, ToolError, ToolInputError, ToolUnavailableError
 from .validation import validate_example, validate_limit, validate_phrase
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "data" / "flashcards.json"
@@ -55,6 +55,21 @@ class FlashcardStore:
         }
         self._write([*cards, card])
         return card
+
+    def all(self) -> list[dict[str, Any]]:
+        """Every saved card, oldest first."""
+        return self._load()
+
+    def record_answer(self, card_id: int, correct: bool) -> dict[str, Any]:
+        """Increment the card's `correct` or `wrong` counter and return the updated card."""
+        cards = self._load()
+        for card in cards:
+            if card.get("id") == card_id:
+                key = "correct" if correct else "wrong"
+                card[key] = int(card.get(key, 0)) + 1
+                self._write(cards)
+                return card
+        raise NotFoundError(f"There is no flashcard with id {card_id}.")
 
     def list(self, limit: int = 10) -> dict[str, Any]:
         limit = validate_limit(limit)

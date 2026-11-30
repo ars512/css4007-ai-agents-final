@@ -75,3 +75,15 @@ def validate_limit(value: object) -> int:
     if not 1 <= value <= MAX_LIST_LIMIT:
         raise ToolInputError(f"limit must be between 1 and {MAX_LIST_LIMIT}.")
     return value
+
+
+MAX_QUIZ_QUESTIONS = 10
+
+
+def validate_int_range(value: object, name: str, low: int, high: int) -> int:
+    """An integer (not bool) within [low, high]."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ToolInputError(f"{name} must be an integer.")
+    if not low <= value <= high:
+        raise ToolInputError(f"{name} must be between {low} and {high}.")
+    return value
