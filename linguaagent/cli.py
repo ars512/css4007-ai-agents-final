@@ -13,6 +13,7 @@ from .agent import ToolCallRecord, run_agent
 from .config import get_settings
 from .errors import LinguaAgentError
 from .llm_client import LLMClient
+from .tool_log import ToolLogger
 from .validation import validate_user_message
 
 
@@ -29,7 +30,9 @@ def _print_tool_call(record: ToolCallRecord) -> None:
 def answer(client: LLMClient, message: str, history: list[dict[str, Any]], use_tools: bool) -> str:
     if not use_tools:
         return ask(client, message)
-    return run_agent(client, message, history=history, on_tool_call=_print_tool_call).answer
+    return run_agent(
+        client, message, history=history, on_tool_call=_print_tool_call, logger=ToolLogger()
+    ).answer
 
 
 def main(argv: list[str] | None = None) -> int:

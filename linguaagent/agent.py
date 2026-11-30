@@ -3,11 +3,13 @@ the results go back to the model, and the model writes the final answer."""
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .llm_client import LLMClient
-from .tools import TOOL_SCHEMAS, dispatch
+from .tool_log import ToolLogger
+from .tools import TOOL_SCHEMAS, execute
 from .validation import validate_user_message
 
 MAX_STEPS = 5  # model calls per user request
@@ -21,7 +23,12 @@ AGENT_SYSTEM_PROMPT = (
     "questions, even if the word looks misspelled or invented: let the dictionary decide.\n"
     "- Use translate_text for every translation between en, ru and kk.\n"
     "- Use save_flashcard only when the user asks to save/remember/add a word.\n"
-    "- Use list_flashcards when the user asks about saved cards or wants a quiz on them.\n"
+    "- Use list_flashcards when the user asks to see saved cards.\n"
+    "- For a quiz use start_quiz, ask exactly the returned words one at a time in order, without "
+    "revealing translations, and grade every answer with check_answer(word, answer) for the word "
+    "you just asked (never grade it yourself).\n"
+    "- If a tool reports 'unavailable', it has already been retried; tell the user the service is "
+    "temporarily unavailable instead of answering from memory.\n"
     "Rules:\n"
     "- Base definitions and translations on tool results, not on memory. If a tool returns an "
     "error, tell the user plainly what went wrong; never invent a definition or translation.\n"
@@ -39,6 +46,8 @@ class ToolCallRecord:
     arguments: dict[str, Any] | None
     raw_arguments: str
     result: dict[str, Any]
+    attempts: int = 1
+    duration_ms: int = 0
 
     @property
     def ok(self) -> bool:
@@ -47,7 +56,8 @@ class ToolCallRecord:
     def summary(self) -> str:
         args = ", ".join(f"{k}={v!r}" for k, v in (self.arguments or {}).items()) or self.raw_arguments
         outcome = "ok" if self.ok else self.result.get("error_type", "error")
-        return f"{self.name}({args}) -> {outcome}"
+        retries = f" after {self.attempts} attempts" if self.attempts > 1 else ""
+        return f"{self.name}({args}) -> {outcome}{retries}"
 
 
 @dataclass
@@ -56,6 +66,7 @@ class AgentResult:
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     steps: int = 0
     stop_reason: str = "answered"  # answered | max_steps | max_tool_calls
+    request_id: str = ""
 
 
 def _assistant_message(message: Any) -> dict[str, Any]:
@@ -79,26 +90,30 @@ def run_agent(
     user_message: str,
     history: list[dict[str, Any]] | None = None,
     on_tool_call: Callable[[ToolCallRecord], None] | None = None,
+    logger: ToolLogger | None = None,
     max_steps: int = MAX_STEPS,
     max_tool_calls: int = MAX_TOOL_CALLS,
 ) -> AgentResult:
     """Answer one user message, letting the model call tools as needed.
 
-    `history` (previous user/assistant turns) is extended in place with this turn's
-    user message and final answer so a conversation can continue.
+    `history` (previous turns) is extended in place with this turn's messages, including
+    tool calls and tool results, and the final answer, so a conversation can continue.
     """
     text = validate_user_message(user_message)
     turn: list[dict[str, Any]] = [{"role": "user", "content": text}]
     past = history if history is not None else []
     records: list[ToolCallRecord] = []
+    request_id = uuid.uuid4().hex[:8]
 
     for step in range(1, max_steps + 1):
         message = client.complete([*past, *turn], tools=TOOL_SCHEMAS, system_prompt=AGENT_SYSTEM_PROMPT)
         tool_calls = getattr(message, "tool_calls", None) or []
         if not tool_calls:
             answer = (message.content or "").strip() or "Sorry, I could not produce an answer."
-            past.extend([turn[0], {"role": "assistant", "content": answer}])
-            return AgentResult(answer, records, step, "answered")
+            # Keep the whole turn, including tool calls and their results, so the next turn
+            # still knows them (e.g. the quiz words returned by start_quiz).
+            past.extend([*turn, {"role": "assistant", "content": answer}])
+            return AgentResult(answer, records, step, "answered", request_id)
 
         turn.append(_assistant_message(message))
         for call in tool_calls:
@@ -107,11 +122,16 @@ def run_agent(
                     "error": "Tool call limit reached for this request.",
                     "error_type": "limit",
                 }
-                args = None
+                args, attempts, duration_ms = None, 0, 0
             else:
-                result, args = dispatch(call.function.name, call.function.arguments)
-            record = ToolCallRecord(call.function.name, args, call.function.arguments or "", result)
+                run = execute(call.function.name, call.function.arguments)
+                result, args, attempts, duration_ms = run.result, run.arguments, run.attempts, run.duration_ms
+            record = ToolCallRecord(
+                call.function.name, args, call.function.arguments or "", result, attempts, duration_ms
+            )
             records.append(record)
+            if logger:
+                logger.log(request_id, record.name, args, record.raw_arguments, result, attempts, duration_ms)
             if on_tool_call:
                 on_tool_call(record)
             turn.append(
@@ -128,6 +148,7 @@ def run_agent(
                 records,
                 step,
                 "max_tool_calls",
+                request_id,
             )
 
     return AgentResult(
@@ -135,4 +156,5 @@ def run_agent(
         records,
         max_steps,
         "max_steps",
+        request_id,
     )
