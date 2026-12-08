@@ -59,8 +59,18 @@ def main(argv: list[str] | None = None) -> int:
                 print(answer(client, line, history, use_tools))
             except LinguaAgentError as exc:
                 print(f"Error: {exc}")
+            except KeyboardInterrupt:
+                print("\nCancelled. You can ask something else.")
+            except Exception as exc:  # a bug in one request must not end the whole chat
+                print(f"Unexpected error ({exc.__class__.__name__}). The chat is still running.")
     except LinguaAgentError as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        print(f"Unexpected error ({exc.__class__.__name__}).", file=sys.stderr)
         return 1
 
 
