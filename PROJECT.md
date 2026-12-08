@@ -7,7 +7,9 @@ See [reports/proposal.md](reports/proposal.md) for the full plan.
 of six tools, decides by itself which tool to call (or none), the program validates the arguments and
 runs the tool, and the model answers from the real result. Every tool call is written to an execution
 log, temporary failures of read-only tools are retried once, and saved flashcards can be practised in a
-quiz that the program grades. Remaining work: more failure scenarios, the evaluation and final report.
+quiz that the program grades. Failures of the model call, long conversations, repeated failing calls and
+unexpected errors are handled, and a fixed set of 12 requests can be run against the real model.
+Remaining work: analysis of the results, improvements and the final report.
 
 ## Setup
 
@@ -55,6 +57,33 @@ Example session (real model output, shortened):
    (timeout, network, quota). Tools that write the flashcard file are never retried automatically.
 7. The conversation history keeps tool calls and results, so later turns can use them (for example the
    quiz words returned by `start_quiz`).
+
+## Reliability
+
+| Situation | Behaviour |
+|---|---|
+| Model call fails before any tool ran | `LLMError` is raised, the history is unchanged, the user can simply retry. |
+| Model call fails after tools ran | The agent returns `stop_reason="model_error"` and names the data-changing actions that were already done (saved cards, graded answers), so nothing is silently lost or done twice. |
+| Empty final answer | Reported as `empty_answer`, again with the completed actions. |
+| Model repeats a call that failed permanently (`invalid_input`, `not_found`) | The call is **not executed again**; the model gets `repeated_call`. Argument order and spacing do not matter. Repeating a successful read is still allowed. |
+| Malformed tool arguments (`null`, broken JSON, a list, wrong types) | Rejected before execution with `invalid_input`; the loop continues. |
+| Too many steps or tool calls | The loop stops (`max_steps`, `max_tool_calls`) with a message and the completed actions. |
+| Long conversation | At most 40 history messages are kept; whole turns are dropped, so a tool call is never separated from its result. |
+| Unexpected exception in the chat | The CLI prints `Unexpected error (ClassName)` and keeps running; Ctrl+C cancels only the current request. |
+
+## Evaluation on the real model
+
+`evaluation/cases.json` holds 12 requests with expectations about *behaviour*: which tools must or must
+not be called, in which order, with which arguments and outcomes (not the wording of the answer).
+
+```bash
+python -m linguaagent.evaluate                 # all cases, writes evaluation/latest-results.md
+python -m linguaagent.evaluate --only unknown-word
+```
+
+Every case uses its own temporary flashcard file and log, so your own cards are not touched. The dictionary
+and translation services are real: a failed case can also mean that a service was down, which the report
+shows through the tool outcomes. The latest run is in [evaluation/latest-results.md](evaluation/latest-results.md).
 
 ## Quiz
 
@@ -130,6 +159,7 @@ npm test                 # starter utilities from the instructor repository
 | `linguaagent/tools.py` | tool schemas, the validating dispatcher and `execute()` with retries |
 | `linguaagent/quiz.py` | `start_quiz`, `check_answer`, answer normalisation |
 | `linguaagent/tool_log.py` | JSONL execution log with secret masking |
+| `linguaagent/evaluate.py` | runs `evaluation/cases.json` against the real model and writes a report |
 | `linguaagent/http_client.py` | JSON GET helper; maps HTTP/network/timeout failures to tool errors |
 | `linguaagent/dictionary.py` | `lookup_word` |
 | `linguaagent/translation.py` | `translate_text` |
@@ -139,6 +169,8 @@ npm test                 # starter utilities from the instructor repository
 | `tests/test_tools.py` | tests for validators, the three functions and the HTTP helper (mocked) |
 | `tests/test_agent.py` | tests for schemas, dispatcher and agent loop with a scripted fake model |
 | `tests/test_quiz_retry_logging.py` | tests for the quiz tools, retries and the execution log |
+| `tests/test_reliability.py` | tests for model failures, history trimming, repeated calls, the CLI safety net and the evaluation checker |
+| `evaluation/` | evaluation cases and the latest results |
 
 ## AI assistant disclosure
 
