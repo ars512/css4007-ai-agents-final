@@ -1,0 +1,75 @@
+[
+  {
+    "id": "define-word",
+    "request": "What does the word 'resilient' mean?",
+    "expect_sequence": ["lookup_word"],
+    "expect_args": {"lookup_word": {"word": "resilient"}}
+  },
+  {
+    "id": "translate-en-ru",
+    "request": "Translate the word 'water' from English to Russian.",
+    "expect_sequence": ["translate_text"],
+    "expect_args": {"translate_text": {"source_lang": "en", "target_lang": "ru"}}
+  },
+  {
+    "id": "translate-kk-ru",
+    "request": "Как по-русски будет «кітап»?",
+    "expect_sequence": ["translate_text"],
+    "expect_args": {"translate_text": {"source_lang": "kk", "target_lang": "ru"}}
+  },
+  {
+    "id": "no-tool-grammar",
+    "request": "What is the difference between 'affect' and 'effect'?",
+    "expect_no_tools": true
+  },
+  {
+    "id": "no-tool-greeting",
+    "request": "Hello! What can you help me with?",
+    "expect_no_tools": true
+  },
+  {
+    "id": "chain-translate-save",
+    "request": "Translate 'house' to Kazakh and save it as a flashcard.",
+    "expect_sequence": ["translate_text", "save_flashcard"],
+    "expect_outcome": {"save_flashcard": "ok"}
+  },
+  {
+    "id": "unknown-word",
+    "request": "What does the word 'xqzvbn' mean?",
+    "expect_sequence": ["lookup_word"],
+    "expect_outcome": {"lookup_word": "not_found"}
+  },
+  {
+    "id": "unsupported-language",
+    "request": "Translate 'hello' into German.",
+    "forbid_tools": ["translate_text"]
+  },
+  {
+    "id": "list-cards",
+    "request": "Show my saved flashcards.",
+    "seed_cards": [{"word": "book", "translation": "книга"}],
+    "expect_sequence": ["list_flashcards"],
+    "expect_outcome": {"list_flashcards": "ok"}
+  },
+  {
+    "id": "list-empty",
+    "request": "Show my saved flashcards.",
+    "expect_sequence": ["list_flashcards"]
+  },
+  {
+    "id": "start-quiz",
+    "request": "Quiz me on my flashcards, one question.",
+    "seed_cards": [
+      {"word": "book", "translation": "книга"},
+      {"word": "water", "translation": "су"}
+    ],
+    "expect_sequence": ["start_quiz"],
+    "forbid_tools": ["check_answer"]
+  },
+  {
+    "id": "quiz-no-cards",
+    "request": "Quiz me on my flashcards.",
+    "expect_sequence": ["start_quiz"],
+    "expect_outcome": {"start_quiz": "not_found"}
+  }
+]
