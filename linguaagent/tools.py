@@ -70,8 +70,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "word": {"type": "string"},
-                    "translation": {"type": "string"},
+                    "word": {"type": "string", "minLength": 1},
+                    "translation": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Must come from the user or from translate_text; never empty.",
+                    },
                     "example": {"type": "string", "description": "Optional example sentence."},
                 },
                 "required": ["word", "translation"],
