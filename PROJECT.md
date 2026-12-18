@@ -8,8 +8,8 @@ of six tools, decides by itself which tool to call (or none), the program valida
 runs the tool, and the model answers from the real result. Every tool call is written to an execution
 log, temporary failures of read-only tools are retried once, and saved flashcards can be practised in a
 quiz that the program grades. Failures of the model call, long conversations, repeated failing calls and
-unexpected errors are handled, and a fixed set of 12 requests can be run against the real model.
-Remaining work: analysis of the results, improvements and the final report.
+unexpected errors are handled, and a fixed set of 22 requests can be run against the real model (several times, to see stability).
+Remaining work: the final report, a last check of the setup instructions and the demo.
 
 ## Setup
 
@@ -73,17 +73,46 @@ Example session (real model output, shortened):
 
 ## Evaluation on the real model
 
-`evaluation/cases.json` holds 12 requests with expectations about *behaviour*: which tools must or must
-not be called, in which order, with which arguments and outcomes (not the wording of the answer).
+`evaluation/cases.json` holds 22 requests with expectations about *behaviour*, not about the wording of the
+answer: tools that must be called (`expect_sequence` in order, `expect_tools` in any order), tools that must
+not be called (`forbid_tools`, `expect_no_tools`), arguments (`expect_args`), outcomes (`expect_outcome`) and
+rejected calls that must not happen (`forbid_outcomes`). The cases cover plain lookups and translations,
+requests without tools, chains, an unknown or misspelled word, unsupported languages, duplicates, a limit
+argument, grading a quiz answer, mixed-language requests and an attempt to override the instructions.
 
 ```bash
 python -m linguaagent.evaluate                 # all cases, writes evaluation/latest-results.md
+python -m linguaagent.evaluate --runs 3          # every case three times, shows stability (1/3, 2/3, 3/3)
 python -m linguaagent.evaluate --only unknown-word
 ```
 
 Every case uses its own temporary flashcard file and log, so your own cards are not touched. The dictionary
 and translation services are real: a failed case can also mean that a service was down, which the report
-shows through the tool outcomes. The latest run is in [evaluation/latest-results.md](evaluation/latest-results.md).
+shows through the tool outcomes. The latest run (3 runs of 22 cases) is in [evaluation/latest-results.md](evaluation/latest-results.md); the run
+that found a defect, before the fix, is kept in
+[evaluation/results-before-fix-2026-12-18.md](evaluation/results-before-fix-2026-12-18.md).
+
+## Test results (Week 16)
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` (project tests, mocked model and services) | 134 passed |
+| `npm test` (instructor starter utilities) | 10 passed |
+| Evaluation on the real model, before the fix | 63 of 66 (`save-without-translation` failed 3/3) |
+| Evaluation on the real model, after the fix | 66 of 66 |
+
+The defect: for "Save the word 'apple' to my flashcards" the model called `save_flashcard` with an empty
+translation, the call was rejected, and only then did the model ask the user. Fix: `minLength: 1` for `word`
+and `translation` in the schema, a prompt rule never to call it with an empty translation, and a corrected
+expectation (translate first or ask the user; a rejected call is forbidden).
+
+## Known limitations
+
+- Translations come from a free translation-memory service; quality varies for rare words, especially Kazakh.
+- The dictionary covers English words only; Russian and Kazakh words are handled through translation.
+- Evaluation results can change between runs because the model and the services are live.
+- History is limited by message count, not by tokens.
+- Flashcards and logs are local files without locking; the app is meant for one user at a time.
 
 ## Quiz
 
@@ -169,6 +198,7 @@ npm test                 # starter utilities from the instructor repository
 | `tests/test_tools.py` | tests for validators, the three functions and the HTTP helper (mocked) |
 | `tests/test_agent.py` | tests for schemas, dispatcher and agent loop with a scripted fake model |
 | `tests/test_quiz_retry_logging.py` | tests for the quiz tools, retries and the execution log |
+| `tests/test_week16.py` | tests for the extended evaluation checks, multi-run reports, the cases file and the stricter save schema |
 | `tests/test_reliability.py` | tests for model failures, history trimming, repeated calls, the CLI safety net and the evaluation checker |
 | `evaluation/` | evaluation cases and the latest results |
 
