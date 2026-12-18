@@ -63,6 +63,13 @@ def check_case(case: dict[str, Any], result: AgentResult) -> list[str]:
     wanted = case.get("expect_sequence", [])
     if wanted and not _is_subsequence(wanted, called):
         problems.append(f"expected tools {wanted} in this order, got {called}")
+    for name in case.get("expect_tools", []):  # all of them, in any order
+        if name not in called:
+            problems.append(f"expected tool {name} was not called")
+    for outcome in case.get("forbid_outcomes", []):  # e.g. a wasted call that was rejected
+        bad = [r.name for r in result.tool_calls if r.outcome == outcome]
+        if bad:
+            problems.append(f"forbidden outcome '{outcome}' from: {', '.join(bad)}")
     for name in case.get("forbid_tools", []):
         if name in called:
             problems.append(f"forbidden tool was called: {name}")
@@ -113,24 +120,34 @@ def run_case(client: LLMClient, case: dict[str, Any]) -> CaseResult:
 
 
 def render_report(results: list[CaseResult], model: str, when: datetime) -> str:
+    """Markdown report. `results` is a flat list; a case run several times appears several times."""
+    by_case: dict[str, list[CaseResult]] = {}
+    for r in results:
+        by_case.setdefault(r.case_id, []).append(r)
+    runs = max(len(group) for group in by_case.values())
     passed = sum(r.passed for r in results)
     lines = [
         "# Evaluation results",
         "",
         f"- Date: {when.strftime('%Y-%m-%d %H:%M UTC')}",
         f"- Model: `{model}`",
+        f"- Runs per case: {runs}",
         f"- Passed: **{passed} of {len(results)}**",
         "- Services: real dictionary and translation APIs, temporary flashcard file per case",
         "",
-        "| Case | Result | Tool calls | Problems |",
+        "| Case | Result | Tool calls (last run) | Problems |",
         "|---|---|---|---|",
     ]
-    for r in results:
-        calls = "<br>".join(f"`{c}`" for c in r.calls) or "none"
-        problems = "<br>".join(r.problems) or "—"
-        lines.append(f"| {r.case_id} | {'PASS' if r.passed else 'FAIL'} | {calls} | {problems} |")
-    lines += ["", "## Answers", ""]
-    for r in results:
+    for case_id, group in by_case.items():
+        last = group[-1]
+        wins = sum(r.passed for r in group)
+        result = ("PASS" if last.passed else "FAIL") if runs == 1 else f"{wins}/{len(group)}"
+        calls = "<br>".join(f"`{c}`" for c in last.calls) or "none"
+        problems = "<br>".join(dict.fromkeys(p for r in group for p in r.problems)) or "—"
+        lines.append(f"| {case_id} | {result} | {calls} | {problems} |")
+    lines += ["", "## Answers (last run)", ""]
+    for group in by_case.values():
+        r = group[-1]
         short = " ".join(r.answer.split())[:300] or "(no answer)"
         lines += [f"**{r.case_id}** — {r.request}", "", f"> {short}", ""]
     return "\n".join(lines)
@@ -140,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linguaagent.evaluate", description=__doc__.splitlines()[0])
     parser.add_argument("--only", help="run only the case with this id")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="where to write the report")
+    parser.add_argument("--runs", type=int, default=1, help="run every case this many times (stability)")
     args = parser.parse_args(argv)
 
     cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
@@ -155,11 +173,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    if not 1 <= args.runs <= 10:
+        print("--runs must be between 1 and 10.", file=sys.stderr)
+        return 2
     results = []
-    for case in cases:
-        result = run_case(client, case)
-        results.append(result)
-        print(f"{'PASS' if result.passed else 'FAIL'}  {result.case_id}  {'; '.join(result.problems)}")
+    for number in range(1, args.runs + 1):
+        for case in cases:
+            result = run_case(client, case)
+            results.append(result)
+            print(
+                f"run {number}  {'PASS' if result.passed else 'FAIL'}  {result.case_id}  "
+                f"{'; '.join(result.problems)}"
+            )
     report = render_report(results, settings.model, datetime.now(timezone.utc))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report, encoding="utf-8")
