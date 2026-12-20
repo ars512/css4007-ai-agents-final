@@ -1,5 +1,9 @@
 # AI Agents — Final Project
 
+> **Student project: LinguaAgent** (level C) — see [PROJECT.md](PROJECT.md) for setup and usage and
+> [reports/final-report.md](reports/final-report.md) for the final report. The instructions below are the
+> instructor's shared project description.
+
 **CSS 4007 — Artificial Intelligence · Individual project · Your choice of topic**
 
 **Start: 2 November 2026. Final deadline: 22 December 2026, 23:59 (Asia/Oral, UTC+05:00).**

@@ -3,17 +3,22 @@
 A tool-using AI agent for learning English, Russian and Kazakh vocabulary (course project, level C).
 See [reports/proposal.md](reports/proposal.md) for the full plan.
 
-**Status (tool calling):** LinguaAgent is a command-line chat agent. The model receives the schemas
+**Status: final version (level C).** LinguaAgent is a command-line chat agent. The model receives the schemas
 of six tools, decides by itself which tool to call (or none), the program validates the arguments and
 runs the tool, and the model answers from the real result. Every tool call is written to an execution
 log, temporary failures of read-only tools are retried once, and saved flashcards can be practised in a
 quiz that the program grades. Failures of the model call, long conversations, repeated failing calls and
 unexpected errors are handled, and a fixed set of 22 requests can be run against the real model (several times, to see stability).
-Remaining work: the final report, a last check of the setup instructions and the demo.
+
+Documents: [final report](reports/final-report.md) · [tool definitions](docs/tools.md) ·
+[recorded demo session and execution log](docs/demo-session.md) · [evaluation results](evaluation/latest-results.md) ·
+[proposal](reports/proposal.md)
 
 ## Setup
 
-Requires Python 3.11+ and an OpenAI API key.
+Requires Python 3.11+ (tested with 3.15) and an OpenAI API key. The steps below were checked in a fresh clone of
+the repository without a `.env` file: dependencies install, all project tests pass, and the program reports a
+clear message that the key is missing.
 
 ```bash
 python -m venv .venv
@@ -201,8 +206,14 @@ npm test                 # starter utilities from the instructor repository
 | `tests/test_week16.py` | tests for the extended evaluation checks, multi-run reports, the cases file and the stricter save schema |
 | `tests/test_reliability.py` | tests for model failures, history trimming, repeated calls, the CLI safety net and the evaluation checker |
 | `evaluation/` | evaluation cases and the latest results |
+| `docs/` | generated tool definitions and a recorded demo session with the execution log |
+| `reports/` | proposal, weekly reports 10–17 and the final report |
 
 ## AI assistant disclosure
 
-The code and documents in this repository were written with the help of an AI coding assistant
-(Claude Code). I review, run and test the generated code and am responsible for explaining it.
+Almost all of the code, tests, documentation and reports in this repository were written by an AI coding
+assistant, Claude Code (Anthropic), working in this repository on my instructions. I chose the topic, the level,
+the language (Python), the model provider (OpenAI) and the weekly scope, and the commits are made under my GitHub
+account. The assistant also ran the tests and the evaluations on the real model; I am responsible for
+understanding the result and for explaining and modifying it in the defense. Details are in the
+[final report](reports/final-report.md#ai-assistance-disclosure).
